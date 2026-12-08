@@ -1,17 +1,14 @@
-use crate::{
-    db::DbConn,
-    models::{r_to_opt, ModelError},
-};
-
 /// Permissions sloppily model, well, permissions. A GhUserRecord may "have"
 /// zero or more permissions. Permissions are known by their name, which is
 /// special and hard-coded into various parts of the website. For example,
 /// having the "admin" permission enables some UI that other users cannot see.
 /// Or having the "banned" permission prevents a user from all site
 /// participation.
-#[derive(Debug, Queryable)]
+#[derive(Debug, toasty::Model)]
 pub struct Permission {
     /// Id of this permission grant.
+    #[key]
+    #[auto]
     pub id: i32,
 
     /// The user id who this permission is granted to.
@@ -21,6 +18,7 @@ pub struct Permission {
     pub name: String,
 }
 
+/* it's not clear what toasty will give me by default
 impl Permission {
     /// Finds all permissions on a given user.
     pub fn find_by_user_id(conn: &DbConn, the_user_id: i32) -> Result<Vec<Permission>, ModelError> {
@@ -112,3 +110,4 @@ impl Permission {
         r_to_opt(perm)
     }
 }
+*/

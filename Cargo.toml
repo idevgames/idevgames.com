@@ -1,5 +1,25 @@
-[workspace]
+[package]
+name = "idevgames"
+version = "0.2.0"
+authors = ["Christopher R. Miller <xpm@mysteriouspants.com>"]
+edition = "2024"
+publish = false # let's not foist this onto crates.io as a crate
 
-members = [
-    "cargo-project",
-]
+[dependencies]
+chrono = { version = "0.4", features = [ "serde" ] }
+clap = { version = "4", features = [ "env", "derive" ] }
+dotenvy = { version = "0.15.7", features = [ "clap" ] }
+jiff = { version = "0.2.38", features = [ "serde" ] }
+parking_lot = "0.12"
+pulldown-cmark = "0.13"
+reqwest = { version = "0.13", features = [ "form", "json" ] }
+serde = { version = "1.0", features = [ "derive" ] }
+thiserror = "2"
+toasty = { version = "0.11.0", features = [ "jiff", "migration", "sqlite" ] }
+tokio = { version = "1.53.2", default-features = false, features = [ "rt-multi-thread", "tracing", "macros" ] }
+topcoat = { version = "0.10.0", features = [ "tailwind" ] }
+tracing = "0.1.44"
+tracing-subscriber = "0.3.23"
+
+[build-dependencies]
+topcoat = { version = "0.10.0", default-features = false, features = [ "tailwind" ] }

@@ -1,8 +1,8 @@
 use crate::application_context::ApplicationContext;
-use clap::Clap;
+use clap::Parser;
 
 /// Manages snippets.
-#[derive(Debug, Clap)]
+#[derive(Debug, Parser)]
 pub enum Snippet {
     Delete(Delete),
     SetTaxonomy(SetTaxonomy),
@@ -17,7 +17,7 @@ impl Snippet {
     }
 }
 
-#[derive(Debug, Clap)]
+#[derive(Debug, Parser)]
 pub struct SetTaxonomy {
     /// The id of the snippet.
     id: i32,
@@ -36,7 +36,7 @@ impl SetTaxonomy {
     }
 }
 
-#[derive(Debug, Clap)]
+#[derive(Debug, Parser)]
 pub struct Delete {
     id: i32,
 }

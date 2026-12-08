@@ -1,16 +1,14 @@
 use std::process::exit;
 
 use crate::{
-    application_context::ApplicationContext,
-    db::DbConn,
-    models::github_user_records::GithubUserRecord,
-    models::{permissions::Permission as PermissionModel, users::User, ModelError},
+    application_context::ApplicationContext, db::DbConn, github_client::GithubClient, models::{ModelError, github_user_records::GithubUserRecord, permissions::Permission as PermissionModel, users::User},
 };
-use clap::Clap;
+use clap::Parser;
 use diesel::Connection;
+use toasty::Db;
 
 /// Grants a permission to a user
-#[derive(Debug, Clap)]
+#[derive(Debug, Parser)]
 struct PermissionGrant {
     /// The user to grant the permission to, either by @login or numeric id
     #[clap(short, long)]
@@ -21,10 +19,55 @@ struct PermissionGrant {
     permission: String,
 }
 
+// async fn find_or_create_github_user_record(db: &mut Db, client: &GithubClient, login: &str) -> Option<GithubUserRecord{
+//     let record = GithubUserRecord::filter_by_login(&login)
+//                 .first()
+//                 .exec(&mut db)
+//                 .await
+//                 .expect("Could not query the databse");
+//
+//     if let Some(record) = record {
+//         return Some(record);
+//     }
+//
+//     let user_detail = client
+//         .get_user_detail_by_login(login)
+//         .await
+//         .expect("Unable to query Github API");
+//
+//
+//
+//     let conn = get_connection(&ctxt.clone());
+//     conn.transaction::<(GithubUserRecord, User), ModelError, _>(|| {
+//         let u = User::create(&conn)?;
+//         let gu = GithubUserRecord::find_and_update(
+//             &conn,
+//             user_detail.id,
+//             u.id,
+//             &user_detail.login,
+//             &user_detail.avatar_url,
+//             &user_detail.html_url,
+//             )})?;
+// }
+
 impl PermissionGrant {
-    async fn grant(&self, ctxt: &ApplicationContext) {
-        let github_user_record = GithubUserRecord::find_by_login(&get_connection(ctxt), &self.user)
-            .expect("Could not query the database");
+    #[tokio::main]
+    async fn grant(&self) {
+        let mut db = crate::open_database()
+            .await
+            .expect("Could not open the database");
+        let client = crate::make_github_client();
+
+        // 1. Load the user from GitHub.
+        // 2. Persist the data from GitHub.
+        // 3. Load or create a User to associate with the
+        //    foreign identity from GitHub.
+        // 4. Assign that permission to the new local
+        //    identity.
+
+        let gh_user = client.get_user_detail_by_login(&self.user).await?;
+        GithubUserRecord::upsert_by_id(gh_user.id).avatar_url(gh_user.avatar_url).exec(&mut db)?;
+
         let (_, user) = match github_user_record {
             Some(gu) => {
                 let u = gu
@@ -33,22 +76,6 @@ impl PermissionGrant {
                 (gu, u)
             }
             None => {
-                let user_detail = ctxt
-                    .github_client
-                    .get_user_detail_by_login(&self.user)
-                    .await
-                    .expect("Unable to query Github API");
-                let conn = get_connection(&ctxt.clone());
-                conn.transaction::<(GithubUserRecord, User), ModelError, _>(|| {
-                    let u = User::create(&conn)?;
-                    let gu = GithubUserRecord::find_and_update(
-                        &conn,
-                        user_detail.id,
-                        u.id,
-                        &user_detail.login,
-                        &user_detail.avatar_url,
-                        &user_detail.html_url,
-                    )?;
                     Ok((gu, u))
                 })
                 .expect("Could not save things to the database!")
@@ -108,7 +135,7 @@ impl PermissionRevoke {
 }
 
 /// Show permissions for a user, or users with a permission
-#[derive(Debug, Clap)]
+#[derive(Debug, Parser)]
 struct PermissionShow {
     /// Show all permissions for this user, as named by github login.
     #[clap(long, short)]
@@ -160,7 +187,7 @@ impl PermissionShow {
     }
 }
 
-#[derive(Debug, Clap)]
+#[derive(Debug, Parser)]
 enum PermissionSubCommand {
     Grant(PermissionGrant),
     Revoke(PermissionRevoke),
@@ -168,7 +195,7 @@ enum PermissionSubCommand {
 }
 
 /// Grant, revoke, and show permissions given to users
-#[derive(Debug, Clap)]
+#[derive(Debug, Parser)]
 pub struct Permission {
     #[clap(subcommand)]
     subcmd: PermissionSubCommand,

@@ -1,23 +1,19 @@
-use crate::{
-    db::DbConn,
-    models::{r_to_opt, ModelError},
-};
-
-use super::users::User;
-
 /// Local cache of part of Github's understanding of who a user is. Particularly
 /// the id, which persists across use renames, and the user's login, which is a
 /// human-readable name for the user.
-#[derive(Debug, Queryable)]
+#[derive(Debug, toasty::Model)]
 pub struct GithubUserRecord {
     /// A unique id for this user, supplied by Github and used here as a primary
     /// key.
+    #[key]
+    #[auto]
     pub id: i64,
 
     /// The id of the iDevGames-side user id.
     pub user_id: i32,
 
     /// The user's human-readable name.
+    #[index]
     pub login: String,
 
     /// Url of this user's picture.
@@ -27,6 +23,7 @@ pub struct GithubUserRecord {
     pub html_url: String,
 }
 
+/* it's unclear what Toasty will give me for free here
 impl GithubUserRecord {
     /// Finds or creates a GhUserRecord in the database with the given gh_id,
     /// and ensures that it has the given attributes.
@@ -125,3 +122,4 @@ impl GithubUserRecord {
         }
     }
 }
+*/

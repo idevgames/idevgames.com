@@ -1,9 +1,9 @@
 use crate::application_context::ApplicationContext;
-use clap::Clap;
+use clap::Parser;
 use rocket::{config::Config as RocketConfig, figment::Figment, routes};
 
 /// Start the iDevGames website
-#[derive(Clap, Debug)]
+#[derive(Parser, Debug)]
 pub struct Serve {}
 
 impl Serve {
