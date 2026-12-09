@@ -1,7 +1,8 @@
 set shell := ["nu", "-c"]
 
 install-tools:
-    cargo install # tosty cli, topcoat cli
+    cargo install toasty-cli --version '^0.12'
+    cargo install topcoat-cli --version '^0.10'
 
 test:
     cargo check

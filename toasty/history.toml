@@ -1,0 +1,16 @@
+version = 1
+
+[[migrations]]
+id = 183746201
+name = "0000_baseline.sql"
+snapshot_name = "0000_snapshot.toml"
+
+[[migrations]]
+id = 183746202
+name = "0001_lookup_indexes.sql"
+snapshot_name = "0001_snapshot.toml"
+
+[[migrations]]
+id = 183746203
+name = "0002_utc_timestamps.sql"
+snapshot_name = "0002_snapshot.toml"

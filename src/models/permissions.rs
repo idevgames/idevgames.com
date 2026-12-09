@@ -1,113 +1,70 @@
-/// Permissions sloppily model, well, permissions. A GhUserRecord may "have"
-/// zero or more permissions. Permissions are known by their name, which is
-/// special and hard-coded into various parts of the website. For example,
-/// having the "admin" permission enables some UI that other users cannot see.
-/// Or having the "banned" permission prevents a user from all site
-/// participation.
+use super::ModelError;
+use toasty::Executor;
+
+/// A named capability granted to a local user.
 #[derive(Debug, toasty::Model)]
+#[unique(user_id, name)]
 pub struct Permission {
-    /// Id of this permission grant.
     #[key]
     #[auto]
     pub id: i32,
 
-    /// The user id who this permission is granted to.
+    #[index]
     pub user_id: i32,
 
-    /// The name of the permission granted.
+    #[index]
     pub name: String,
 }
 
-/* it's not clear what toasty will give me by default
 impl Permission {
-    /// Finds all permissions on a given user.
-    pub fn find_by_user_id(conn: &DbConn, the_user_id: i32) -> Result<Vec<Permission>, ModelError> {
-        use crate::schema::permissions::dsl::*;
-        use diesel::prelude::*;
-
-        let perms = permissions
-            .filter(user_id.eq(the_user_id))
-            .load::<Permission>(conn)?;
-
-        Ok(perms)
+    pub async fn find_by_user_id(
+        executor: &mut dyn Executor,
+        user_id: i32,
+    ) -> Result<Vec<Self>, ModelError> {
+        Ok(Self::filter_by_user_id(user_id).exec(executor).await?)
     }
 
-    /// Finds all permissions with a given name, or in other domain language
-    /// this describes all users with a specific permission.
-    pub fn find_by_name(
-        conn: &DbConn,
-        permission_name: &str,
-    ) -> Result<Vec<Permission>, ModelError> {
-        use crate::schema::permissions::dsl::*;
-        use diesel::prelude::*;
-
-        let perms = permissions
-            .filter(name.eq(permission_name))
-            .load::<Permission>(conn)?;
-
-        Ok(perms)
+    pub async fn find_by_name(
+        executor: &mut dyn Executor,
+        name: &str,
+    ) -> Result<Vec<Self>, ModelError> {
+        Ok(Self::filter_by_name(name).exec(executor).await?)
     }
 
-    /// Grant a permission to a user by id.
-    pub fn grant_permission(
-        conn: &DbConn,
-        the_user_id: i32,
-        permission_name: &str,
+    pub async fn find_by_user_id_and_name(
+        executor: &mut dyn Executor,
+        user_id: i32,
+        name: &str,
+    ) -> Result<Option<Self>, ModelError> {
+        Ok(Self::filter_by_user_id_and_name(user_id, name)
+            .first()
+            .exec(executor)
+            .await?)
+    }
+
+    /// Granting an existing permission is a no-op, including under concurrent
+    /// writers: the composite unique index is the source of truth.
+    pub async fn grant_permission(
+        executor: &mut dyn Executor,
+        user_id: i32,
+        name: &str,
     ) -> Result<(), ModelError> {
-        use crate::schema::permissions::dsl::*;
-        use diesel::prelude::*;
-
-        // if an existing equivalent permission exists, nop
-        let existing_permission =
-            Permission::find_by_user_id_and_name(&conn, the_user_id, &permission_name)?;
-
-        if existing_permission.is_some() {
-            return Ok(());
-        }
-
-        // no existing permission, make a new one
-        diesel::insert_into(permissions)
-            .values((user_id.eq(the_user_id), name.eq(permission_name)))
-            .execute(conn)?;
-
+        Self::upsert_by_user_id_and_name(user_id, name)
+            .or_ignore()
+            .exec(executor)
+            .await?;
         Ok(())
     }
 
-    /// Revoke a permission from a user.
-    pub fn revoke_permission(
-        conn: &DbConn,
-        the_user_id: i32,
-        permission_name: &str,
-    ) -> Result<usize, ModelError> {
-        use crate::schema::permissions::dsl::*;
-        use diesel::prelude::*;
-
-        let r = diesel::delete(
-            permissions
-                .filter(user_id.eq(the_user_id))
-                .filter(name.eq(permission_name)),
-        )
-        .execute(conn)?;
-
-        Ok(r)
-    }
-
-    /// Find a permission by both user id and name.
-    pub fn find_by_user_id_and_name(
-        conn: &DbConn,
-        the_user_id: i32,
-        permission_name: &str,
-    ) -> Result<Option<Permission>, ModelError> {
-        use crate::schema::permissions::dsl::*;
-        use diesel::prelude::*;
-
-        let perm = permissions
-            .filter(user_id.eq(the_user_id))
-            .filter(name.eq(permission_name))
-            .limit(1)
-            .first::<Permission>(conn);
-
-        r_to_opt(perm)
+    pub async fn revoke_permission(
+        executor: &mut dyn Executor,
+        user_id: i32,
+        name: &str,
+    ) -> Result<(), ModelError> {
+        Self::filter_by_user_id_and_name(user_id, name)
+            .delete()
+            .exec(executor)
+            .await?;
+        Ok(())
     }
 }
-*/

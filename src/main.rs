@@ -1,56 +1,49 @@
+mod application_context;
 mod cli;
 mod controllers;
-mod db;
-mod github_client;
 mod helpers;
-mod models;
-mod schema;
 mod views;
 
 use application_context::ApplicationContext;
 use clap::Parser;
 use cli::Opts;
-use db::get_pool;
 use dotenvy::dotenv;
-use github_client::GithubClient;
+use idevgames::{db, github_client::GithubClient};
 use std::{any::type_name, env, str::FromStr};
-use toasty::Db;
 
+#[tokio::main]
 async fn main() {
     dotenv().ok();
     tracing_subscriber::fmt::init();
 
-    let opts = Opts::parse();
+    let context = ApplicationContext {
+        db: db::open(
+            &env_str("DATABASE_URL"),
+            env_parse::<usize>("IDG_MAXDBCONNS"),
+        )
+        .await
+        .expect("Could not open the database"),
+        github_client: make_github_client(),
+    };
 
-    opts.do_the_thing().await;
+    if let Err(error) = Opts::parse().do_the_thing(&context).await {
+        eprintln!("{error}");
+        std::process::exit(1);
+    }
 }
 
 pub fn make_github_client() -> GithubClient {
     GithubClient::new(&env_str("GH_CLIENT_ID"), &env_str("GH_CLIENT_SECRET"))
 }
 
-pub async fn open_database() -> Result<Db, toasty::Error> {
-    Db::builder()
-        .models(toasty::models!(crate::*))
-        .connect(&env_str("DATABASE_URL"))
-        .await
-}
-
 fn env_str(var: &str) -> String {
-    env::var(var).expect(&format!(
-        "Please provide {} as an environment var or in a .env",
-        var
-    ))
+    env::var(var)
+        .unwrap_or_else(|_| panic!("Please provide {var} as an environment var or in a .env"))
 }
 
 fn env_parse<T: FromStr>(var: &str) -> T {
-    let s = env_str(var);
-    match s.parse() {
-        Ok(a) => a,
-        _ => panic!(
-            "String {} was unparsable to some FromtStr type {}",
-            s,
-            type_name::<T>()
-        ),
-    }
+    let value = env_str(var);
+    value
+        .parse()
+        .unwrap_or_else(|_| panic!("String {value} was not parsable as {}", type_name::<T>()))
 }

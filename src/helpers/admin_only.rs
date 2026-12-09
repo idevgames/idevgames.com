@@ -1,14 +1,14 @@
-use super::{auth_from_request, AuthFromRequestError};
-use crate::models::{GithubUserRecord, ModelError, User};
-use rocket::request::Outcome;
-use rocket::request::Request;
-use rocket::{http::Status, request::FromRequest};
+use super::{AuthFromRequestError, auth_from_request};
+use idevgames::models::{GithubUserRecord, ModelError, User};
+use rocket::{
+    http::Status,
+    request::{FromRequest, Outcome, Request},
+};
 use std::num::ParseIntError;
 use thiserror::Error;
 
 pub struct AdminOnly {
     pub user: (User, GithubUserRecord),
-    pub permissions: Vec<String>,
 }
 
 #[rocket::async_trait]
@@ -16,34 +16,23 @@ impl<'r> FromRequest<'r> for AdminOnly {
     type Error = AdminOnlyError;
 
     async fn from_request(req: &'r Request<'_>) -> Outcome<Self, Self::Error> {
-        match auth_from_request(req) {
-            Ok(Some((user, github_user, permissions))) => {
-                if permissions.contains(&"admin".to_string()) {
-                    Outcome::Success(AdminOnly {
-                        user: (user, github_user),
-                        permissions,
-                    })
-                } else {
-                    // because AdminOnly works on an API call and not on
-                    // a resource there is no real danger of leaking the
-                    // existence of an object. More granular permission
-                    // on the resource level are the ones concerned with
-                    // returning Not Found rather than Forbidden.
-                    Outcome::Failure((Status::Forbidden, AdminOnlyError::NotAdmin))
-                }
+        match auth_from_request(req).await {
+            Ok(Some((user, github_user, permissions)))
+                if permissions.iter().any(|permission| permission == "admin") =>
+            {
+                Outcome::Success(AdminOnly {
+                    user: (user, github_user),
+                })
             }
-            Ok(None) => Outcome::Failure((Status::Unauthorized, AdminOnlyError::NotLoggedIn)),
-            Err(e) => match e {
-                AuthFromRequestError::DbPoolError(e) => {
-                    Outcome::Failure((Status::InternalServerError, AdminOnlyError::DbPoolError(e)))
-                }
-                AuthFromRequestError::UserIdDecodeError(e) => {
-                    Outcome::Failure((Status::BadRequest, AdminOnlyError::UserIdDecodeError(e)))
-                }
-                AuthFromRequestError::DbQueryError(e) => {
-                    Outcome::Failure((Status::BadRequest, AdminOnlyError::DbQueryError(e)))
-                }
-            },
+            Ok(Some(_)) => Outcome::Error((Status::Forbidden, AdminOnlyError::NotAdmin)),
+            Ok(None) => Outcome::Error((Status::Unauthorized, AdminOnlyError::NotLoggedIn)),
+            Err(AuthFromRequestError::UserIdDecodeError(error)) => {
+                Outcome::Error((Status::BadRequest, AdminOnlyError::UserIdDecodeError(error)))
+            }
+            Err(AuthFromRequestError::DbQueryError(error)) => Outcome::Error((
+                Status::InternalServerError,
+                AdminOnlyError::DbQueryError(error),
+            )),
         }
     }
 }
@@ -55,9 +44,6 @@ pub enum AdminOnlyError {
 
     #[error("No user is logged in")]
     NotLoggedIn,
-
-    #[error("Could not get a connection from the pool with error {0}")]
-    DbPoolError(#[from] diesel::r2d2::PoolError),
 
     #[error("Could not parse uid from cookie with error {0}")]
     UserIdDecodeError(#[from] ParseIntError),

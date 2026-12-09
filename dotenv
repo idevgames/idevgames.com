@@ -1,6 +1,6 @@
 # you shouldn't need to modify these
 RUST_LOG=info
-DATABASE_URL=db/app.sqlite # the database url used by diesel_cli
+DATABASE_URL=sqlite:db/app.sqlite # the database URL used by Toasty
 IDG_APP_WORKERS=16 # the number of worker threads backing this app
 IDG_PORT=4000 # the port to run on
 IDG_MAXDBCONNS=4 # maximum number of database connections

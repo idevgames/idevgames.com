@@ -46,14 +46,17 @@ rustc --version
 Ensure that your system is configured for the `openssl-sys` crate:
 https://docs.rs/openssl/0.10.29/openssl/.
 
-To manage the database migrations install the Diesel CLI.
+Run the application's embedded migrations to create a new database or adopt a
+legacy database. `DATABASE_URL` must use Toasty's SQLite URL format.
 
 ```bash
-# or equivalent on your os
-sudo apt-get install -y libssl-dev libsqlite3-dev pkg-config build-essential
-cargo install diesel_cli --no-default-features --features sqlite
-diesel setup
+cp dotenv .env
+# Fill in the GitHub and cookie settings in .env, then run:
+cargo run -- migrate
 ```
+
+Migration is explicit; the server does not run it on startup. Repeating the
+command is safe. New development databases need no separate ORM CLI.
 
 With that done you are ready to compile the website, both client-side assets and
 the server-side daemon. There's an easy shorthand script for this, called
@@ -158,15 +161,23 @@ ssh idevgames@mysteriouspants.com:
 The necessary environment variables are this:
 
 ```
-DATABASE_URL=db/app.sqlite
-IDG_WORKERS=2
+DATABASE_URL=sqlite:db/app.sqlite
 IDG_PORT=4000
-IDG_MAXDBCONS=4
-IDG_ADDRESS=12.0.0.1
+IDG_MAXDBCONNS=4
+IDG_ADDRESS=127.0.0.1
 IDG_COOKIE_SECRET=$(openssl rand -base64 32)
 GH_CLIENT_ID=
-GH_CLIENT_SERET=
+GH_CLIENT_SECRET=
 ```
+
+Before deploying a database migration:
+
+1. Stop the old service so it cannot write during the migration.
+2. Back up `db/app.sqlite` and test the migration against a copy.
+3. Install the new binary and run `/home/idevgames/idevgames migrate` from
+   `/home/idevgames`, with the production environment loaded.
+4. Check the command's applied/skipped counts and inspect the migrated data.
+5. Start the new service. Do not delete the backup until verification passes.
 
 Finally, run `deploy.sh` locally to build a release build and rsync the results
 up, and kick the service on. You should mark the service to start on boot as

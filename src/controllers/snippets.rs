@@ -1,14 +1,12 @@
 use crate::{
     application_context::ApplicationContext,
-    db::DbConn,
     helpers::{admin_only::AdminOnly, maybe_user::MaybeUser},
-    models::{ModelError, Snippet},
 };
-use chrono::{DateTime, FixedOffset};
-use rocket::{delete, get, post, put, serde::json::Json, State};
+use idevgames::models::{ModelError, Snippet, snippets::SnippetInput};
+use jiff::Timestamp;
+use rocket::{State, delete, get, post, put, serde::json::Json};
 use serde::{Deserialize, Serialize};
-
-/* #region GetSnippets */
+use toasty::Db;
 
 #[get("/snippets?<taxonomy>&<page>&<show_hidden>")]
 pub async fn get_snippets(
@@ -18,13 +16,10 @@ pub async fn get_snippets(
     page: i32,
     show_hidden: bool,
 ) -> Result<Json<GetSnippetsOutput>, super::HandlerError> {
-    let conn = ctxt.db_pool.read().get()?;
-    let show_hidden = user.is_admin() && show_hidden;
-    let page_size = 5;
-
-    let snippets = GetSnippetsOutput::new(&conn, page, page_size, taxonomy, !show_hidden)?;
-
-    Ok(Json(snippets))
+    let visible_only = !(user.is_admin() && show_hidden);
+    Ok(Json(
+        GetSnippetsOutput::new(&ctxt.db, page, 5, taxonomy, visible_only).await?,
+    ))
 }
 
 #[derive(Debug, Serialize)]
@@ -32,37 +27,36 @@ pub async fn get_snippets(
 pub struct GetSnippetsOutput {
     snippets: Vec<Snippet>,
     current_page: i32,
-    total_pages: i64,
+    total_pages: u64,
 }
 
 impl GetSnippetsOutput {
-    pub fn new(
-        conn: &DbConn,
+    pub async fn new(
+        db: &Db,
         page: i32,
         page_size: i32,
         taxonomy: &str,
         visible_only: bool,
     ) -> Result<Self, ModelError> {
+        let mut db = db.clone();
         let snippets = Snippet::find_all_by_taxonomy(
-            conn,
+            &mut db,
             visible_only,
             taxonomy,
             page.into(),
             page_size.into(),
-        )?;
-        let snippet_count = Snippet::count(conn, visible_only, taxonomy)?;
-        let total_pages = std::cmp::max((snippet_count as f32 / page_size as f32).ceil() as i64, 1);
-
+        )
+        .await?;
+        let count = Snippet::count(&mut db, visible_only, taxonomy).await?;
+        let page_size = u64::try_from(page_size.max(1)).expect("positive page size fits u64");
+        let total_pages = count.div_ceil(page_size).max(1);
         Ok(Self {
-            snippets: snippets,
+            snippets,
             current_page: page,
             total_pages,
         })
     }
 }
-
-/* #endregion */
-/* #region GetSnippet */
 
 #[get("/snippets/<snippet_id>")]
 pub async fn get_snippet(
@@ -70,12 +64,11 @@ pub async fn get_snippet(
     ctxt: &State<ApplicationContext>,
     snippet_id: i32,
 ) -> Result<Json<GetSnippetOutput>, super::HandlerError> {
-    let conn = ctxt.db_pool.read().get()?;
-    let can_view_hidden = user.is_admin();
-
-    let snippet = Snippet::find_by_id(&conn, snippet_id)?;
-
-    if snippet.hidden && !can_view_hidden {
+    let mut db = ctxt.db.clone();
+    let snippet = Snippet::find_by_id(&mut db, snippet_id)
+        .await?
+        .ok_or(super::HandlerError::NotFound)?;
+    if snippet.hidden && !user.is_admin() {
         Err(super::HandlerError::NotFound)
     } else {
         Ok(Json(GetSnippetOutput { snippet }))
@@ -88,31 +81,14 @@ pub struct GetSnippetOutput {
     snippet: Snippet,
 }
 
-/* #endregion */
-/* #region CreateSnippet */
-
 #[post("/snippets", data = "<input>")]
 pub async fn create_snippet(
     user: AdminOnly,
     ctxt: &State<ApplicationContext>,
     input: Json<CreateSnippetInput>,
 ) -> Result<Json<CreateSnippetOutput>, super::HandlerError> {
-    let conn = ctxt.db_pool.read().get()?;
-
-    let snippet = Snippet::create(
-        &conn,
-        user.user.0.id,
-        &input.taxonomy,
-        input.hidden,
-        &input.icon,
-        &input.title,
-        &input.shared_by,
-        &input.shared_on.naive_utc(),
-        &input.summary,
-        &input.description,
-        &input.href,
-    )?;
-
+    let mut db = ctxt.db.clone();
+    let snippet = Snippet::create_snippet(&mut db, user.user.0.id, input.0.into()).await?;
     Ok(Json(CreateSnippetOutput { snippet }))
 }
 
@@ -124,10 +100,26 @@ pub struct CreateSnippetInput {
     title: String,
     icon: String,
     shared_by: String,
-    shared_on: DateTime<FixedOffset>,
+    shared_on: Timestamp,
     summary: String,
     description: String,
     href: String,
+}
+
+impl From<CreateSnippetInput> for SnippetInput {
+    fn from(input: CreateSnippetInput) -> Self {
+        Self {
+            taxonomy: input.taxonomy,
+            hidden: input.hidden,
+            title: input.title,
+            icon: input.icon,
+            shared_by: input.shared_by,
+            shared_on: input.shared_on,
+            summary: input.summary,
+            description: input.description,
+            href: input.href,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -136,9 +128,6 @@ pub struct CreateSnippetOutput {
     snippet: Snippet,
 }
 
-/* #endregion */
-/* #region UpdateSnippet */
-
 #[put("/snippets/<snippet_id>", data = "<input>")]
 pub async fn update_snippet(
     _user: AdminOnly,
@@ -146,20 +135,21 @@ pub async fn update_snippet(
     snippet_id: i32,
     input: Json<UpdateSnippetInput>,
 ) -> Result<Json<UpdateSnippetOutput>, super::HandlerError> {
-    let conn = ctxt.db_pool.read().get()?;
-    let mut snippet = Snippet::find_by_id(&conn, snippet_id)?;
-
+    let mut db = ctxt.db.clone();
+    let mut snippet = Snippet::find_by_id(&mut db, snippet_id)
+        .await?
+        .ok_or(super::HandlerError::NotFound)?;
+    let input = input.0;
+    snippet.taxonomy = input.taxonomy;
     snippet.hidden = input.hidden;
-    snippet.title = input.title.clone();
-    snippet.icon = input.icon.clone();
-    snippet.shared_by = input.shared_by.clone();
-    snippet.shared_on = input.shared_on.naive_utc().clone();
-    snippet.summary = input.summary.clone();
-    snippet.description = input.description.clone();
-    snippet.href = input.href.clone();
-
-    snippet.update(&conn)?;
-
+    snippet.title = input.title;
+    snippet.icon = input.icon;
+    snippet.shared_by = input.shared_by;
+    snippet.shared_on = input.shared_on;
+    snippet.summary = input.summary;
+    snippet.description = input.description;
+    snippet.href = input.href;
+    snippet.save(&mut db).await?;
     Ok(Json(UpdateSnippetOutput {}))
 }
 
@@ -171,7 +161,7 @@ pub struct UpdateSnippetInput {
     title: String,
     icon: String,
     shared_by: String,
-    shared_on: DateTime<FixedOffset>,
+    shared_on: Timestamp,
     summary: String,
     description: String,
     href: String,
@@ -181,21 +171,18 @@ pub struct UpdateSnippetInput {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateSnippetOutput {}
 
-/* #endregion */
-/* #region DeleteSnippet */
-
-// DELETE /snippets/{taxonomy}/{snippet_id} delet this pls
 #[delete("/snippets/<snippet_id>")]
 pub async fn delete_snippet(
     _user: AdminOnly,
     ctxt: &State<ApplicationContext>,
     snippet_id: i32,
 ) -> Result<Json<DeleteSnippetOutput>, super::HandlerError> {
-    let conn = ctxt.db_pool.read().get()?;
-    let snippet = Snippet::find_by_id(&conn, snippet_id)?;
-
-    snippet.delete(&conn)?;
-
+    let mut db = ctxt.db.clone();
+    Snippet::find_by_id(&mut db, snippet_id)
+        .await?
+        .ok_or(super::HandlerError::NotFound)?
+        .remove(&mut db)
+        .await?;
     Ok(Json(DeleteSnippetOutput {}))
 }
 
@@ -203,28 +190,23 @@ pub async fn delete_snippet(
 #[serde(rename_all = "camelCase")]
 pub struct DeleteSnippetOutput {}
 
-/* #endregion */
-
 #[cfg(test)]
 mod tests {
-    use chrono::{DateTime, FixedOffset};
-    use rocket::serde::Deserialize;
+    use jiff::Timestamp;
 
     #[test]
-    fn test_date_deserialization() {
-        // an example of a date that client-side json would deserialze
-        let js_date = "{\"jsDate\":\"2021-01-23T00:00:00.000Z\"}";
-
-        #[derive(Deserialize)]
+    fn javascript_timestamps_deserialize_at_the_dto_boundary() {
+        #[derive(serde::Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct TestStruct {
-            js_date: DateTime<FixedOffset>,
+            js_date: Timestamp,
         }
 
-        let deserialized: TestStruct = rocket::serde::json::from_str(js_date).unwrap();
+        let input = r#"{"jsDate":"2021-01-23T00:00:00.000Z"}"#;
+        let deserialized: TestStruct = rocket::serde::json::from_str(input).unwrap();
         assert_eq!(
-            "2021-01-23 00:00:00 +00:00",
-            deserialized.js_date.to_string()
+            deserialized.js_date,
+            "2021-01-23T00:00:00Z".parse().unwrap()
         );
     }
 }

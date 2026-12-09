@@ -1,51 +1,48 @@
-use crate::application_context::ApplicationContext;
+use crate::application_context::{ApplicationContext, CommandError};
 use clap::Parser;
+use idevgames::models::Snippet as SnippetModel;
 
-/// Manages snippets.
+/// Manage snippets.
 #[derive(Debug, Parser)]
-pub enum Snippet {
+pub enum SnippetCommand {
     Delete(Delete),
     SetTaxonomy(SetTaxonomy),
 }
 
-impl Snippet {
-    pub fn do_the_thing(&self, ctxt: &ApplicationContext) {
+impl SnippetCommand {
+    pub async fn do_the_thing(&self, ctxt: &ApplicationContext) -> Result<(), CommandError> {
+        let mut db = ctxt.db.clone();
         match self {
-            Snippet::Delete(d) => d.make_it_go_away(ctxt),
-            Snippet::SetTaxonomy(st) => st.do_the_thing(ctxt),
+            Self::SetTaxonomy(command) => {
+                let mut snippet = SnippetModel::find_by_id(&mut db, command.id)
+                    .await?
+                    .ok_or("Snippet not found")?;
+                snippet.taxonomy = command.taxonomy.clone();
+                snippet.save(&mut db).await?;
+                println!("Snippet updated!");
+            }
+            Self::Delete(command) => {
+                SnippetModel::find_by_id(&mut db, command.id)
+                    .await?
+                    .ok_or("Snippet not found")?
+                    .remove(&mut db)
+                    .await?;
+                println!("Snippet deleted.");
+            }
         }
+        Ok(())
     }
 }
+
+pub use SnippetCommand as Snippet;
 
 #[derive(Debug, Parser)]
 pub struct SetTaxonomy {
-    /// The id of the snippet.
     id: i32,
-
-    /// The taxonomy to set.
     taxonomy: String,
-}
-
-impl SetTaxonomy {
-    pub fn do_the_thing(&self, ctxt: &ApplicationContext) {
-        let conn = ctxt.db_pool.read().get().unwrap();
-        let mut snippet = crate::models::snippets::Snippet::find_by_id(&conn, self.id).unwrap();
-        snippet.taxonomy = self.taxonomy.clone();
-        snippet.update(&conn).unwrap();
-        println!("Snippet updated!");
-    }
 }
 
 #[derive(Debug, Parser)]
 pub struct Delete {
     id: i32,
-}
-
-impl Delete {
-    pub fn make_it_go_away(&self, ctxt: &ApplicationContext) {
-        let conn = ctxt.db_pool.read().get().unwrap();
-        let snippet = crate::models::snippets::Snippet::find_by_id(&conn, self.id).unwrap();
-        snippet.delete(&conn).unwrap();
-        println!("Snippet deleted.");
-    }
 }

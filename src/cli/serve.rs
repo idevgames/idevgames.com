@@ -1,48 +1,36 @@
-use crate::application_context::ApplicationContext;
+use crate::application_context::{ApplicationContext, CommandError};
 use clap::Parser;
 use rocket::{config::Config as RocketConfig, figment::Figment, routes};
 
-/// Start the iDevGames website
+/// Start the iDevGames website.
 #[derive(Parser, Debug)]
 pub struct Serve {}
 
 impl Serve {
-    pub async fn serve(&self, ctxt: &ApplicationContext) {
-        let secret = crate::env_str("IDG_COOKIE_SECRET");
-        let address = crate::env_str("IDG_ADDRESS");
-        let port = crate::env_parse::<u16>("IDG_PORT");
-
+    pub async fn serve(&self, ctxt: &ApplicationContext) -> Result<(), CommandError> {
         let config = Figment::from(RocketConfig::default())
-            .merge(("address", address))
-            .merge(("port", port))
-            .merge(("secret_key", secret));
+            .merge(("address", crate::env_str("IDG_ADDRESS")))
+            .merge(("port", crate::env_parse::<u16>("IDG_PORT")))
+            .merge(("secret_key", crate::env_str("IDG_COOKIE_SECRET")));
 
-        let _ = rocket::custom(config)
+        rocket::custom(config)
             .manage(ctxt.clone())
             .mount(
                 "/api",
                 routes![
-                    // GET      /api/session
                     crate::controllers::auth::get_session,
-                    // GET      /api/session/github_authorization_url
                     crate::controllers::auth::get_github_authorization_url,
-                    // GET      /api/session/github_callback?code=string
                     crate::controllers::auth::github_callback,
-                    // DELETE   /api/session
                     crate::controllers::auth::delete,
-                    // GET      /api/snippets
                     crate::controllers::snippets::get_snippets,
-                    // POST     /api/snippets
                     crate::controllers::snippets::create_snippet,
-                    // GET      /api/snippets/<snippet_id>
                     crate::controllers::snippets::get_snippet,
-                    // PUT      /api/snippets/<snippet_id>
                     crate::controllers::snippets::update_snippet,
-                    // DELETE   /api/snippets/<snippet_id>
                     crate::controllers::snippets::delete_snippet,
                 ],
             )
             .launch()
-            .await;
+            .await?;
+        Ok(())
     }
 }

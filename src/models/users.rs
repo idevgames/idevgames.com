@@ -1,13 +1,25 @@
-/// The iDevGames-side structure describing what a user is. A User may "have"
-/// one or more other kinds of persona, such as a Github record if that user
-/// logged in using Github.
+use super::ModelError;
+use toasty::Executor;
+
+/// The local identity, independent of an external authentication provider.
 #[derive(Debug, toasty::Model)]
 pub struct User {
-    /// A unique id for this user.
     #[key]
     #[auto]
     pub id: i32,
 
-    /// The local name of this user.
-    pub name: String,
+    pub preferred_name: String,
+}
+
+impl User {
+    pub async fn create_local(executor: &mut dyn Executor) -> Result<Self, ModelError> {
+        Ok(Self::create().preferred_name("Bob").exec(executor).await?)
+    }
+
+    pub async fn find_by_id(
+        executor: &mut dyn Executor,
+        id: i32,
+    ) -> Result<Option<Self>, ModelError> {
+        Ok(Self::filter_by_id(id).first().exec(executor).await?)
+    }
 }

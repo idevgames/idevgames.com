@@ -3,7 +3,7 @@ mod permission;
 mod serve;
 mod snippet;
 
-use crate::application_context::ApplicationContext;
+use crate::application_context::{ApplicationContext, CommandError};
 use clap::Parser;
 
 use self::{migrate::Migrate, permission::Permission, serve::Serve, snippet::Snippet};
@@ -25,12 +25,16 @@ pub struct Opts {
 }
 
 impl Opts {
-    pub fn do_the_thing(&self) {
+    pub async fn do_the_thing(&self, ctxt: &ApplicationContext) -> Result<(), CommandError> {
         match &self.subcmd {
-            SubCommand::Migrate(m) => m.migrate(),
-            SubCommand::Permission(p) => p.do_the_thing(),
-            SubCommand::Serve(s) => s.serve(),
-            SubCommand::Snippet(s) => s.do_the_thing(),
+            SubCommand::Migrate(migrate) => migrate.migrate(ctxt).await?,
+            SubCommand::Permission(permission) => permission.do_the_thing(ctxt).await?,
+            SubCommand::Serve(serve) => serve.serve(ctxt).await?,
+            SubCommand::Snippet(snippet) => snippet.do_the_thing(ctxt).await?,
         }
+        Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

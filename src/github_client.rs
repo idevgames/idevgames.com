@@ -100,7 +100,7 @@ impl GithubClient {
     ) -> Result<UserDetailResponse, GithubClientError> {
         let r = self
             .http_client
-            .get(&format!("https://api.github.com/users/{}", login))
+            .get(format!("https://api.github.com/users/{}", login))
             .header("Accept", "application/json")
             .send()
             .await?
