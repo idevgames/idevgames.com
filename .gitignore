@@ -1,7 +1,10 @@
+# Rust and Topcoat build output
 target
-db
-.env
 /public
+
+# Local environment and database
+.env
+db
 
 # Numerous always-ignore extensions
 *.diff
@@ -25,14 +28,8 @@ db
 nbproject
 Thumbs.db
 
-# NPM packages folder.
-node_modules/
-
-# Brunch outputs
-static/app.css
-static/app.css.map
-static/app.js
-static/app.js.map
-static/vendor.js
-static/vendor.js.map
-
+# Playwright test artifacts
+e2e/test-results/
+e2e/trace.zip
+test-results/
+trace.zip

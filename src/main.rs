@@ -1,14 +1,13 @@
-mod application_context;
 mod cli;
-mod controllers;
-mod helpers;
-mod views;
 
-use application_context::ApplicationContext;
 use clap::Parser;
 use cli::Opts;
 use dotenvy::dotenv;
-use idevgames::{db, github_client::GithubClient};
+use idevgames::{
+    application_context::ApplicationContext,
+    db,
+    github_client::{Endpoints, GithubClient},
+};
 use std::{any::type_name, env, str::FromStr};
 
 #[tokio::main]
@@ -16,6 +15,14 @@ async fn main() {
     dotenv().ok();
     tracing_subscriber::fmt::init();
 
+    if let Err(error) = run().await {
+        eprintln!("{error}");
+        std::process::exit(1);
+    }
+}
+
+async fn run() -> Result<(), idevgames::application_context::CommandError> {
+    let opts = Opts::parse();
     let context = ApplicationContext {
         db: db::open(
             &env_str("DATABASE_URL"),
@@ -23,17 +30,13 @@ async fn main() {
         )
         .await
         .expect("Could not open the database"),
-        github_client: make_github_client(),
+        github_client: GithubClient::with_endpoints(
+            &env_str("GH_CLIENT_ID"),
+            &env_str("GH_CLIENT_SECRET"),
+            Endpoints::from_env(),
+        ),
     };
-
-    if let Err(error) = Opts::parse().do_the_thing(&context).await {
-        eprintln!("{error}");
-        std::process::exit(1);
-    }
-}
-
-pub fn make_github_client() -> GithubClient {
-    GithubClient::new(&env_str("GH_CLIENT_ID"), &env_str("GH_CLIENT_SECRET"))
+    opts.do_the_thing(&context).await
 }
 
 fn env_str(var: &str) -> String {

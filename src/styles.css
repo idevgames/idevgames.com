@@ -1,0 +1,19 @@
+@import "tailwindcss" source(none);
+
+@source "./**/*.rs";
+
+@theme {
+    --color-page: rgb(48, 48, 48);
+    --color-page-foreground: rgb(255, 255, 255);
+    --color-panel: #f8f9fa;
+    --color-panel-foreground: #212529;
+    --color-surface: #f1f3f5;
+    --color-border: #ced4da;
+    --color-muted: #6c757d;
+    --color-accent: #0d6efd;
+    --color-accent-strong: #0a58ca;
+    --color-error: #b02a37;
+    --color-error-soft: #f8d7da;
+    --color-success: #146c43;
+    --color-success-soft: #d1e7dd;
+}

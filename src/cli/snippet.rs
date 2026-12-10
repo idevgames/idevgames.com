@@ -1,5 +1,5 @@
-use crate::application_context::{ApplicationContext, CommandError};
 use clap::Parser;
+use idevgames::application_context::{ApplicationContext, CommandError};
 use idevgames::models::Snippet as SnippetModel;
 
 /// Manage snippets.

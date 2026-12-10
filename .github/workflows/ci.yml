@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [mainline]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Topcoat CLI
+        run: cargo install topcoat-cli --version '^0.12' --locked
+      - name: Format checks
+        run: |
+          cargo fmt --check
+          topcoat fmt --check
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Domain and router tests
+        run: cargo test --lib --bins
+      - name: Bundle the release assets
+        run: |
+          cargo build --release --locked
+          topcoat asset bundle --release
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -t idevgames:ci .
+      - name: Smoke-test HTML, CSS, an icon, and the 404 page
+        run: |
+          docker run -d --name idevgames-smoke -p 4000:4000 \
+            -e IDG_COOKIE_SECRET="$(openssl rand -base64 32)" \
+            -e DATABASE_URL=sqlite:/srv/idevgames/db/app.sqlite \
+            -e GH_CLIENT_ID=smoke \
+            -e GH_CLIENT_SECRET=smoke \
+            idevgames:ci
+          # The image starts empty; create the database through the binary.
+          docker exec idevgames-smoke /srv/idevgames/idevgames migrate
+          sleep 2
+          curl -sf http://127.0.0.1:4000/ | grep -q iDevGames
+          css=$(curl -sf http://127.0.0.1:4000/ | grep -o '/_topcoat/assets/tailwind-[a-z0-9]*\.css' | head -1)
+          test -n "$css"
+          curl -sf "http://127.0.0.1:4000$css" | grep -q 'bg-page'
+          icon=$(curl -sf http://127.0.0.1:4000/ | grep -o '/_topcoat/assets/[a-z_-]*-[a-z0-9]*\.png' | head -1)
+          test -n "$icon"
+          curl -sf "http://127.0.0.1:4000$icon" -o /dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/no-such-page)" = 404
+          docker rm -f idevgames-smoke
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target\ne2e -> target"
+      - name: Cache the crate-matched Playwright driver and browsers
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/playwright-rust
+          key: playwright-${{ hashFiles('e2e/Cargo.lock') }}
+      - name: Install Topcoat CLI
+        run: cargo install topcoat-cli --version '^0.12' --locked
+      - name: Build the app and assets
+        run: |
+          cargo build --locked
+          topcoat asset bundle
+      - name: Install Playwright browsers matching the locked driver
+        run: cargo run --manifest-path e2e/Cargo.toml --example install-browsers -- chromium --with-deps
+      - name: Browser tests
+        run: cargo test --manifest-path e2e/Cargo.toml -- --test-threads=1

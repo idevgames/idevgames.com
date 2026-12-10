@@ -1,12 +1,15 @@
 # you shouldn't need to modify these
 RUST_LOG=info
 DATABASE_URL=sqlite:db/app.sqlite # the database URL used by Toasty
-IDG_APP_WORKERS=16 # the number of worker threads backing this app
 IDG_PORT=4000 # the port to run on
 IDG_MAXDBCONNS=4 # maximum number of database connections
 
 # remove this when using wsl
 IDG_ADDRESS=127.0.0.1
+
+# Set to true when the site is served over HTTPS by a reverse proxy so session
+# and OAuth cookies carry the Secure attribute. Leave empty for local HTTP.
+IDG_COOKIE_SECURE=
 
 # fill this in with the output of $(openssl rand -base64 32)
 IDG_COOKIE_SECRET=
@@ -15,3 +18,13 @@ IDG_COOKIE_SECRET=
 # instructions in the README
 GH_CLIENT_ID=
 GH_CLIENT_SECRET=
+
+# Optional: where `serve` looks for the asset bundle. Defaults to the assets
+# directory next to the binary.
+# IDG_ASSETS_DIR=
+
+# Optional: point the OAuth endpoints at a stub for local tests. The browser
+# suite sets these automatically; leave empty to use GitHub.
+GH_AUTHORIZE_URL=
+GH_TOKEN_URL=
+GH_USER_URL=

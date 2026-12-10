@@ -11,8 +11,13 @@ to start working on this site, either to improve it or learn from it for your
 own projects, these instructions should get you going with a local copy you can
 work with.
 
-By the way of toolchain dependencies, to work on this site you need Rust,
-NodeJS, and a Github OAuth application.
+The site is server-rendered with [Topcoat](https://github.com/tokio-rs/topcoat)
+and styled with Tailwind. There is no Node.js requirement: Topcoat downloads
+the standalone Tailwind CLI (checksum-verified) during the build, and the
+pages ship no application JavaScript.
+
+Toolchain dependencies are Rust (1.100.1, pinned in `rust-toolchain.toml`),
+the `topcoat` CLI, and a GitHub OAuth application.
 
 First, clone the site down to your own machine.
 
@@ -20,31 +25,15 @@ First, clone the site down to your own machine.
 git clone git@github.com:idevgames/idevgames.com && cd idevgames.com
 ```
 
-### NodeJS
-
-Install NodeJS using a method appropriate to your operating system and
-preferences. Then install Brunch, a JS tool that compiles JS/SASS to things that
-are static and can be used by the browser.
-
-```bash
-sudo dnf install g++
-pushd react-project
-npm i
-popd
-```
-
-That's the NodeJS part done.
-
 ### Rust
 
-Make sure you have a working Rust compiler.
+Install the toolchain and the CLIs the build uses:
 
 ```bash
-rustc --version
+rustup show
+cargo install toasty-cli --version '^0.12'
+cargo install topcoat-cli --version '^0.12'
 ```
-
-Ensure that your system is configured for the `openssl-sys` crate:
-https://docs.rs/openssl/0.10.29/openssl/.
 
 Run the application's embedded migrations to create a new database or adopt a
 legacy database. `DATABASE_URL` must use Toasty's SQLite URL format.
@@ -58,35 +47,42 @@ cargo run -- migrate
 Migration is explicit; the server does not run it on startup. Repeating the
 command is safe. New development databases need no separate ORM CLI.
 
-With that done you are ready to compile the website, both client-side assets and
-the server-side daemon. There's an easy shorthand script for this, called
-`watch.sh`. It starts Brunch and the server daemon at the same time, so you can
-iterate on server-side assets without having to manage multiple terminal windows
-or anything. If you're running one-off Rust processes without the need to modify
-client-side assets such as JavaScript or CSS it is unnecessary.
+Build the binary and its assets, then start the server:
 
 ```bash
-./watch.sh serve
+cargo build
+topcoat asset bundle
+cargo run -- serve
 ```
 
-### Github
+`topcoat dev` is the hot-reloading alternative. It rebuilds on changes and
+injects its live-reload script only in development; production pages contain no
+script at all. Run it with the runtime variables from `.env` exported: it
+launches the binary with no subcommand (which serves), and passes its chosen
+`HOST`/`PORT` so the dev server can proxy to it. Ordinary `serve` runs read
+`IDG_ADDRESS` and `IDG_PORT`, never silently switching to Topcoat's defaults,
+and print the address they bound.
 
-Managing the OAuth lifecycle with Github was done from these reference docs:
-https://docs.github.com/en/rest/guides/basics-of-authentication.
+### GitHub OAuth
 
-To log into iDevGames.com locally, first configure an application with Github:
+Managing the OAuth lifecycle with GitHub was done from these reference docs:
+https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps
+
+To log into iDevGames.com locally, first configure an application with GitHub:
 https://github.com/settings/applications/new
 
-**name**: iDevGames-your-github-alias  
-**homepage url**: https://www.idevgames.com/  
-**description**: A games development community.  
-**callback**: http://localhost:4000/gh_callback  
+**name**: iDevGames-your-github-alias
+**homepage url**: https://www.idevgames.com/
+**description**: A games development community.
+**callback**: http://localhost:4000/github_callback
 
 Note that if you use WSL2 you will have to update that callback to your VM's
-current IP address. You can get that address with `hostname -I`. There is a
-script called `wsl.sh` which makes this easier, setting the bind address. Call
-it with the program arguments you desire, such as `./wsl.sh serve` or
-`./wsl.sh migrate`.
+current IP address. You can get that address with `hostname -I`.
+
+The login link sends the browser to GitHub with an anti-CSRF `state` and a PKCE
+challenge; the callback at `/github_callback` validates both before issuing a
+private `user_id` cookie. Set `IDG_COOKIE_SECURE=true` when the site is served
+over HTTPS so cookies carry the `Secure` attribute.
 
 Finally, you'll need to configure the application. See `dotenv`, copying that
 locally to a `.env` file and filling it in per the instruction in the file.
@@ -108,7 +104,31 @@ revoke command.
 cargo run permission revoke -u your_github_user_name -p admin
 ```
 
-Happy hacking!
+### Browser tests
+
+The browser suite lives in its own package (`e2e/`) so the Playwright driver
+stays out of normal builds. Install browsers matching the locked driver once:
+
+```bash
+just install-browsers
+```
+
+Then run the suite. It builds the app and assets, starts a real server on
+`127.0.0.1:0` with a temporary database, and stubs GitHub's OAuth endpoints
+locally; it never calls live GitHub and does not need credentials.
+
+```bash
+just e2e
+```
+
+Playwright's test driver is bundled with the test tooling. It is not
+JavaScript shipped by the website.
+
+### Checks
+
+```bash
+just check   # cargo fmt, topcoat fmt, clippy, unit and CLI tests
+```
 
 ## Deploying
 
@@ -166,6 +186,7 @@ IDG_PORT=4000
 IDG_MAXDBCONNS=4
 IDG_ADDRESS=127.0.0.1
 IDG_COOKIE_SECRET=$(openssl rand -base64 32)
+IDG_COOKIE_SECURE=true
 GH_CLIENT_ID=
 GH_CLIENT_SECRET=
 ```
@@ -179,9 +200,11 @@ Before deploying a database migration:
 4. Check the command's applied/skipped counts and inspect the migrated data.
 5. Start the new service. Do not delete the backup until verification passes.
 
-Finally, run `deploy.sh` locally to build a release build and rsync the results
-up, and kick the service on. You should mark the service to start on boot as
-well. Because wild reboots happen.
+Finally, run `deploy.sh` locally to build a release build, bundle the matching
+assets, rsync both the binary and its `assets/` directory up, and kick the
+service on. The bundle must come from the same build profile as the binary:
+rendering an asset missing from the bundle fails at request time. You should
+mark the service to start on boot as well. Because wild reboots happen.
 
 ```sh
 local:
@@ -192,19 +215,30 @@ ssh mysteriouspants.com:
 
 From here, the service can be served behind a reverse proxy. I use nginx.
 
+The server renders every page itself, including error pages and the retained
+`/api` compatibility endpoints, so nginx only proxies:
+
 ```
 # /etc/nginx/sites-available/www.idevgames.com
 server {
   server_name         www.idevgames.com;
   access_log          off;
   add_header          Permissions-Policy interest-cohort=() always;
-  root                /home/idevgames/static;
-  try_files           $uri $uri/ /index.html?$args;
-  location /api {
-    proxy_pass http://127.0.0.1:4000;
+  add_header          X-Content-Type-Options nosniff always;
+
+  location / {
+    proxy_pass              http://127.0.0.1:4000;
+    proxy_set_header        Host $host;
+    proxy_set_header        X-Forwarded-Proto $scheme;
+    proxy_set_header        X-Forwarded-For $proxy_add_x_forwarded_for;
   }
 }
 ```
+
+The JavaScript policy stays minimal: pages render no scripts, and the only
+runtime the application uses is any small enhancement explicitly documented in
+`src/`. Keep the reverse proxy forwarding the original Host and protocol so the
+built-in same-origin policy and OAuth redirects behave.
 
 ## Modification/Licensing
 
@@ -215,3 +249,9 @@ code is licensed under the [2-clause BSD][2cbsd] license, with other licenses
 available by request. Happy coding!
 
 [2cbsd]: https://opensource.org/licenses/BSD-2-Clause
+
+## Media
+
+The `media/` directory holds the unreferenced video and image files that
+previously lived under `react-project/`. The site does not serve or link them;
+they are kept so their owner can decide what to do with them.

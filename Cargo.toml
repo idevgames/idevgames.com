@@ -4,25 +4,40 @@ version = "0.2.0"
 authors = ["Christopher R. Miller <xpm@mysteriouspants.com>"]
 edition = "2024"
 publish = false # let's not foist this onto crates.io as a crate
+rust-version = "1.100.1"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "idevgames"
+path = "src/main.rs"
 
 [dependencies]
+base64 = "0.22"
 clap = { version = "4", features = [ "env", "derive" ] }
+cookie = { version = "0.18", features = ["secure", "percent-encode"] }
 dotenvy = { version = "0.15.7", features = [ "clap" ] }
 jiff = { version = "1", features = [ "serde" ] }
-pulldown-cmark = "0.13"
+percent-encoding = "2"
+rand = "0.9"
 reqwest = { version = "0.13", features = [ "form", "json" ] }
 serde = { version = "1.0", features = [ "derive" ] }
+serde_json = "1"
+sha2 = "0.10"
 thiserror = "2"
 toasty = { version = "0.12.0", features = [ "jiff", "migration", "sqlite" ] }
-tokio = { version = "1.53.2", default-features = false, features = [ "rt-multi-thread", "tracing", "macros" ] }
-topcoat = { version = "0.10.0", features = [ "tailwind" ] }
+tokio = { version = "1.53.2", default-features = false, features = [ "rt-multi-thread", "tracing", "macros", "net", "signal", "process", "time" ] }
+topcoat = { version = "=0.12.1", default-features = false, features = [ "asset", "compression", "cookie", "discover", "metadata", "router", "serve", "view", "tailwind" ] }
 tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
-rocket = { version = "0.5.1", features = [ "secrets", "json" ] }
+url = "2"
 
 [dev-dependencies]
+http = "1"
+http-body-util = "0.1"
 rusqlite = "0.43"
 tempfile = "3"
 
 [build-dependencies]
-topcoat = { version = "0.10.0", default-features = false, features = [ "tailwind" ] }
+topcoat = { version = "=0.12.1", default-features = false, features = [ "tailwind" ] }
