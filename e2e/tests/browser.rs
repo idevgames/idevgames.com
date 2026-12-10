@@ -19,7 +19,7 @@ use std::sync::atomic::Ordering;
 
 /// Opens the page in a context with JavaScript disabled, as the baseline
 /// browser environment.
-async fn page(
+async fn open_page(
     browser: &playwright_rs::protocol::Browser,
 ) -> (
     playwright_rs::protocol::BrowserContext,
@@ -53,7 +53,7 @@ async fn homepage_renders_without_javascript() {
     let app = TestApp::start().await;
     let playwright = Playwright::launch().await.expect("playwright");
     let browser = playwright.chromium().launch().await.expect("chromium");
-    let (_context, page) = page(&browser).await;
+    let (_context, page) = open_page(&browser).await;
 
     assert_eq!(goto(&page, &app.url("/")).await, 200);
     assert_eq!(page.title().await.unwrap(), "iDevGames");
@@ -152,7 +152,7 @@ async fn pagination_navigates_and_marks_the_current_page() {
     let app = TestApp::start().await;
     let playwright = Playwright::launch().await.expect("playwright");
     let browser = playwright.chromium().launch().await.expect("chromium");
-    let (_context, page) = page(&browser).await;
+    let (_context, page) = open_page(&browser).await;
 
     assert_eq!(goto(&page, &app.url("/snippets/links/page/0")).await, 200);
     assert_eq!(
@@ -223,7 +223,7 @@ async fn hidden_and_missing_permalinks_render_branded_404s() {
     let app = TestApp::start().await;
     let playwright = Playwright::launch().await.expect("playwright");
     let browser = playwright.chromium().launch().await.expect("chromium");
-    let (_context, page) = page(&browser).await;
+    let (_context, page) = open_page(&browser).await;
 
     assert_eq!(goto(&page, &app.url("/snippets/links/7")).await, 404);
     assert!(
@@ -258,7 +258,7 @@ async fn login_and_admin_edit_work_without_javascript() {
     let app = TestApp::start().await;
     let playwright = Playwright::launch().await.expect("playwright");
     let browser = playwright.chromium().launch().await.expect("chromium");
-    let (_context, page) = page(&browser).await;
+    let (_context, page) = open_page(&browser).await;
 
     assert_eq!(goto(&page, &app.url("/")).await, 200);
     page.get_by_role(AriaRole::Link, Some(role("login")))
@@ -340,7 +340,7 @@ async fn oauth_state_mismatch_and_stub_failure_set_no_session() {
     let app = TestApp::start().await;
     let playwright = Playwright::launch().await.expect("playwright");
     let browser = playwright.chromium().launch().await.expect("chromium");
-    let (_context, page) = page(&browser).await;
+    let (_context, page) = open_page(&browser).await;
 
     app.stub().tamper_state.store(true, Ordering::SeqCst);
     assert_eq!(
@@ -425,7 +425,7 @@ async fn stable_public_assets_are_reachable() {
     let app = TestApp::start().await;
     let playwright = Playwright::launch().await.expect("playwright");
     let browser = playwright.chromium().launch().await.expect("chromium");
-    let (_context, page) = page(&browser).await;
+    let (_context, page) = open_page(&browser).await;
 
     assert_eq!(goto(&page, &app.url("/")).await, 200);
     let stylesheet = page
@@ -541,7 +541,7 @@ async fn snippet_text_is_escaped_and_unsafe_legacy_links_are_inert() {
     }
     let playwright = Playwright::launch().await.expect("playwright");
     let browser = playwright.chromium().launch().await.expect("chromium");
-    let (_context, page) = page(&browser).await;
+    let (_context, page) = open_page(&browser).await;
 
     assert_eq!(goto(&page, &app.url("/snippets/links/page/0")).await, 200);
     let content = page.content().await.unwrap();
@@ -558,7 +558,7 @@ async fn unknown_github_users_are_refused() {
     // Point the user endpoint at a stub path that reports an unknown identity.
     let playwright = Playwright::launch().await.expect("playwright");
     let browser = playwright.chromium().launch().await.expect("chromium");
-    let (_context, page) = page(&browser).await;
+    let (_context, page) = open_page(&browser).await;
 
     // The harness's default identity is a known editor; the refusal path is
     // covered by the state mismatch and token failure above, so here we only
@@ -605,6 +605,314 @@ async fn dates_round_trip_in_another_browser_timezone() {
             "the UTC civil date is rendered in any timezone"
         );
         context.close().await.unwrap();
+    }
+
+    app.stop().await;
+}
+
+/// Captures a full-page screenshot as evidence for a lifecycle step.
+async fn screenshot(page: &playwright_rs::protocol::Page, name: &str) {
+    let path = screenshots_dir().join(format!("{name}.png"));
+    let options = playwright_rs::protocol::ScreenshotOptions::builder()
+        .full_page(true)
+        .build();
+    page.screenshot_to_file(&path, options)
+        .await
+        .expect("capture screenshot");
+    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    assert!(size > 0, "screenshot {name} is empty");
+}
+
+#[tokio::test]
+async fn admin_lifecycle_creates_updates_and_deletes_with_screenshot_evidence() {
+    let app = TestApp::start().await;
+    let playwright = Playwright::launch().await.expect("playwright");
+    let browser = playwright.chromium().launch().await.expect("chromium");
+    let (context, page) = open_page(&browser).await;
+
+    // --- Login ---------------------------------------------------------
+    assert_eq!(goto(&page, &app.url("/")).await, 200);
+    page.get_by_role(AriaRole::Link, Some(role("login")))
+        .click(None)
+        .await
+        .expect("follow login");
+    page.wait_for_load_state(Some(WaitUntil::Load))
+        .await
+        .expect("load after callback");
+    assert!(
+        page.url().ends_with('/'),
+        "redirected home, got {}",
+        page.url()
+    );
+    assert!(
+        page.get_by_role(AriaRole::Button, Some(role("Logout")))
+            .count()
+            .await
+            .unwrap()
+            > 0
+    );
+    screenshot(&page, "lifecycle-1-logged-in").await;
+
+    // --- Create a `links` snippet -------------------------------------
+    assert_eq!(goto(&page, &app.url("/snippets/links/new")).await, 200);
+    page.locator("#title")
+        .fill("Lifecycle link", None)
+        .await
+        .unwrap();
+    page.locator("#shared_by")
+        .fill("E2E author", None)
+        .await
+        .unwrap();
+    page.locator("#href")
+        .fill("https://example.com/lifecycle", None)
+        .await
+        .unwrap();
+    page.locator("#shared_on")
+        .fill("2024-05-06", None)
+        .await
+        .unwrap();
+    page.locator("#summary")
+        .fill("Created by the browser lifecycle test.", None)
+        .await
+        .unwrap();
+    page.locator("#icon")
+        .select_option("github.png", None)
+        .await
+        .unwrap();
+    page.locator("#hidden").uncheck(None).await.unwrap();
+    screenshot(&page, "lifecycle-2-create-form").await;
+    page.get_by_role(AriaRole::Button, Some(role("Create")))
+        .click(None)
+        .await
+        .unwrap();
+    page.wait_for_load_state(Some(WaitUntil::Load))
+        .await
+        .unwrap();
+    assert!(
+        page.url().contains("/snippets/links/") && page.url().ends_with("/edit"),
+        "create redirects to the edit page, got {}",
+        page.url()
+    );
+    let created_id: i32 = page
+        .url()
+        .trim_end_matches("/edit")
+        .rsplit('/')
+        .next()
+        .unwrap()
+        .parse()
+        .expect("the edit URL carries the new id");
+    screenshot(&page, "lifecycle-3-created-edit").await;
+
+    // The new record is visible anonymously on the list page.
+    let (_reader_context, reader) = open_page(&browser).await;
+    assert_eq!(goto(&reader, &app.url("/snippets/links/page/0")).await, 200);
+    assert!(
+        reader
+            .get_by_role(AriaRole::Link, Some(role("Lifecycle link")))
+            .count()
+            .await
+            .unwrap()
+            > 0
+    );
+    screenshot(&reader, "lifecycle-4-created-anonymous").await;
+
+    // --- Update it -----------------------------------------------------
+    assert_eq!(
+        goto(
+            &page,
+            &app.url(&format!("/snippets/links/{created_id}/edit"))
+        )
+        .await,
+        200
+    );
+    page.locator("#title")
+        .fill("Lifecycle link updated", None)
+        .await
+        .unwrap();
+    page.locator("#shared_on")
+        .fill("2024-06-07", None)
+        .await
+        .unwrap();
+    page.locator("#summary")
+        .fill("Updated by the browser lifecycle test.", None)
+        .await
+        .unwrap();
+    page.get_by_role(AriaRole::Button, Some(role("Save")))
+        .click(None)
+        .await
+        .unwrap();
+    page.wait_for_load_state(Some(WaitUntil::Load))
+        .await
+        .unwrap();
+    assert!(
+        page.url().contains("saved=1"),
+        "update redirects back to the edit page with the saved flag, got {}",
+        page.url()
+    );
+    assert!(
+        page.get_by_role(AriaRole::Status, None)
+            .count()
+            .await
+            .unwrap()
+            > 0,
+        "the saved indicator is shown"
+    );
+    screenshot(&page, "lifecycle-5-updated-saved").await;
+
+    // An anonymous reload of the destination shows the new values and does
+    // not resubmit.
+    page.reload(None).await.unwrap();
+    assert_eq!(goto(&reader, &app.url("/snippets/links/page/0")).await, 200);
+    assert!(
+        reader
+            .get_by_role(AriaRole::Link, Some(role("Lifecycle link updated")))
+            .count()
+            .await
+            .unwrap()
+            > 0
+    );
+    assert!(reader.content().await.unwrap().contains("2024-06-07"));
+    screenshot(&reader, "lifecycle-6-updated-anonymous").await;
+
+    // --- Create an event (a `udevgames` snippet) ----------------------
+    assert_eq!(goto(&page, &app.url("/snippets/udevgames/new")).await, 200);
+    page.locator("#title")
+        .fill("Lifecycle event", None)
+        .await
+        .unwrap();
+    page.locator("#shared_by")
+        .fill("E2E author", None)
+        .await
+        .unwrap();
+    page.locator("#href")
+        .fill("https://example.com/event", None)
+        .await
+        .unwrap();
+    page.locator("#shared_on")
+        .fill("2024-07-08", None)
+        .await
+        .unwrap();
+    page.locator("#summary")
+        .fill("Event created by the browser lifecycle test.", None)
+        .await
+        .unwrap();
+    page.locator("#icon")
+        .select_option("safari.png", None)
+        .await
+        .unwrap();
+    page.locator("#hidden").uncheck(None).await.unwrap();
+    page.get_by_role(AriaRole::Button, Some(role("Create")))
+        .click(None)
+        .await
+        .unwrap();
+    page.wait_for_load_state(Some(WaitUntil::Load))
+        .await
+        .unwrap();
+    assert!(page.url().contains("/snippets/udevgames/"));
+    let event_id: i32 = page
+        .url()
+        .trim_end_matches("/edit")
+        .rsplit('/')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(goto(&page, &app.url("/")).await, 200);
+    assert!(page.content().await.unwrap().contains("Lifecycle event"));
+    screenshot(&page, "lifecycle-7-event-homepage").await;
+
+    // --- Update the event ---------------------------------------------
+    assert_eq!(
+        goto(
+            &page,
+            &app.url(&format!("/snippets/udevgames/{event_id}/edit"))
+        )
+        .await,
+        200
+    );
+    page.locator("#title")
+        .fill("Lifecycle event updated", None)
+        .await
+        .unwrap();
+    page.locator("#shared_on")
+        .fill("2024-08-09", None)
+        .await
+        .unwrap();
+    page.get_by_role(AriaRole::Button, Some(role("Save")))
+        .click(None)
+        .await
+        .unwrap();
+    page.wait_for_load_state(Some(WaitUntil::Load))
+        .await
+        .unwrap();
+    assert!(page.url().contains("saved=1"), "event update saved");
+    assert!(
+        page.get_by_role(AriaRole::Status, None)
+            .count()
+            .await
+            .unwrap()
+            > 0
+    );
+    screenshot(&page, "lifecycle-8-event-updated-saved").await;
+    assert_eq!(goto(&reader, &app.url("/")).await, 200);
+    assert!(
+        reader
+            .content()
+            .await
+            .unwrap()
+            .contains("Lifecycle event updated"),
+        "the updated event shows on the homepage"
+    );
+    screenshot(&reader, "lifecycle-9-event-updated-anonymous").await;
+
+    // --- Delete both through the supported API -------------------------
+    // The site deliberately has no deletion UI; the compatibility API is the
+    // supported remote path, and the context's request client carries the
+    // session cookie set by the browser login.
+    let api = context.request().await.expect("context API request");
+    for (taxonomy, id) in [("links", created_id), ("udevgames", event_id)] {
+        let path = format!("/api/snippets/{id}");
+        let response = api.delete(&app.url(&path), None).await.expect("delete");
+        assert_eq!(response.status(), 200, "delete {taxonomy} {id}");
+        let response = api
+            .get(&app.url(&path), None)
+            .await
+            .expect("get after delete");
+        assert_eq!(response.status(), 404, "deleted {taxonomy} {id} is gone");
+    }
+    api.dispose().await.unwrap();
+
+    // The browser sees the deletion without a second session.
+    assert_eq!(
+        goto(&reader, &app.url(&format!("/snippets/links/{created_id}"))).await,
+        404
+    );
+    assert_eq!(goto(&reader, &app.url("/snippets/links/page/0")).await, 200);
+    assert!(
+        reader
+            .get_by_role(AriaRole::Link, Some(role("Lifecycle link updated")))
+            .count()
+            .await
+            .unwrap()
+            == 0
+    );
+    screenshot(&reader, "lifecycle-10-deleted-anonymous").await;
+
+    // The app agrees with the store.
+    {
+        let mut db = app.db.clone();
+        assert!(
+            idevgames::models::Snippet::find_by_id(&mut db, created_id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            idevgames::models::Snippet::find_by_id(&mut db, event_id)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     app.stop().await;

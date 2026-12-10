@@ -47,11 +47,21 @@ cargo run -- migrate
 Migration is explicit; the server does not run it on startup. Repeating the
 command is safe. New development databases need no separate ORM CLI.
 
-Build the binary and its assets, then start the server:
+The easiest path is `just serve`. It builds the binary and assets, writes a
+`.env` with a generated `IDG_COOKIE_SECRET` when one is missing or empty
+(keeping any values you filled in), runs the migrations, and serves on
+`IDG_ADDRESS`:`IDG_PORT` (http://127.0.0.1:4000 by default):
+
+```bash
+just serve
+```
+
+To drive the steps yourself:
 
 ```bash
 cargo build
 topcoat asset bundle
+cargo run -- migrate
 cargo run -- serve
 ```
 

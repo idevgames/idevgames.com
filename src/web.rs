@@ -222,21 +222,32 @@ async fn home(cx: &Cx) -> Result<impl View> {
                 </section>
                 <section>
                     <h2 class=(styles::H2)>"Community"</h2>
+                    // The Discord artwork is 800x272.1 with a wide margin
+                    // around it: the icon occupies 200 units and the letters
+                    // 92. The image is sized so the lockup reads inline with
+                    // the paragraph while the negative block margins keep the
+                    // line box at the 24px line height. Tune both together:
+                    // wordmark px = image height * 92 / 272.1, and the
+                    // vertical margin is -(image height - 24px) / 2.
                     <p>
-                        "You can have a chat with the iDevGames community on our community "
-                        <a
-                            href="https://discord.gg/r6fxVBH"
-                            title="Join our Discord server"
-                        >
-                            <img
-                                src=(DISCORD)
-                                width="24"
-                                height="24"
-                                alt="Discord"
-                                class="inline-block h-6 w-6 align-middle"
+                        "You can have a chat with the iDevGames community on our community"
+                        <span class="whitespace-nowrap">
+                            " "
+                            <a
+                                href="https://discord.gg/r6fxVBH"
+                                title="Join our Discord server"
                             >
-                        </a>
-                        ". Stop by, say hi, tell us what you're working on. We're big on "
+                                <img
+                                    src=(DISCORD)
+                                    width="118"
+                                    height="40"
+                                    alt="Discord"
+                                    class="inline-block h-10 w-[118px] -my-2 align-middle"
+                                >
+                            </a>
+                            "."
+                        </span>
+                        " Stop by, say hi, tell us what you're working on. We're big on "
                         "encouragement, whether your developing apps, websites, games, "
                         "making art, or music."
                     </p>
