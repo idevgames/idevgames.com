@@ -81,8 +81,11 @@ release: check e2e
 # the browser suite rather than compiling locally first.
 deploy: check e2e
     #!/usr/bin/env nu
+    # Use the name, not the address: `known_hosts` carries the host key under
+    # this name, and `BatchMode=yes` turns a missing entry into an immediate
+    # "Host key verification failed" instead of a prompt.
     let t = {
-        host: "40.160.98.125"
+        host: "mysteriouspants.com"
         user: "idevgames"
         image: "localhost/idevgames"
         container: "idevgames.container"
@@ -123,15 +126,10 @@ deploy: check e2e
 
     # Move it without a registry. `podman image scp` authenticates with the key
     # named on a podman system connection, not the one plain `ssh` would pick,
-    # so add one. A throwaway XDG_CONFIG_HOME keeps it out of ~/.config, and
-    # copying the existing containers directory keeps podman pointed at the real
-    # image store instead of a fresh one.
+    # so add one. Only XDG_CONFIG_HOME moves; a throwaway one keeps that
+    # connection out of ~/.config, and the image store (XDG_DATA_HOME) is
+    # untouched, so the transfer sees the images this account just built.
     let isolated = (^mktemp -d | str trim)
-    let real_config = ("~/.config/containers" | path expand)
-    ^mkdir -p $"($isolated)/containers"
-    if ($real_config | path exists) {
-        ^cp -a $"($real_config)/." $"($isolated)/containers"
-    }
     try {
         with-env { XDG_CONFIG_HOME: $isolated } {
             ^podman system connection add --identity ("~/.ssh/id_ed25519" | path expand) deploy $remote
@@ -165,20 +163,11 @@ deploy: check e2e
     # and an older binary against the migrated schema is the riskier state.
     do $ssh_script deploy/release-service.sh
 
-    # Keep this release plus two older ones. Pruning after the restart means
-    # the image the service just stopped using is the oldest eligible one, and
-    # the one now running is never a candidate.
-    try {
-        let old = (^ssh -o BatchMode=yes $remote "podman images --format json localhost/idevgames"
-            | from json
-            | sort-by Created
-            | reverse
-            | skip 3)
-        for release in $old {
-            do $ssh $"podman image rm ($release.Id)"
-        }
-    } catch {|error|
-        print -e $"warning: could not remove old images: ($error.msg)"
+    # Keep the running release plus two older ones; see the script for why
+    # removal goes by tag and never by image id.
+    let prune = (do { open deploy/prune-images.sh | ^ssh -o BatchMode=yes $remote "bash -s" } | complete)
+    if $prune.exit_code != 0 {
+        print -e $"warning: could not remove old images: ($prune.stderr | str trim)"
     }
 
     print $"deployed ($image)"

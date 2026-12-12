@@ -26,12 +26,15 @@ if [[ "$(loginctl show-user "$USER" -p Linger --value)" != yes ]]; then
 fi
 
 # The image carries non-secret defaults (database path, bind address); the
-# mounted file carries the secrets. The server refuses to start without them,
-# so fail here instead of after the old release is gone.
+# mounted file carries the secrets. The server refuses to start without the
+# cookie secret, and an empty OAuth client simply means nobody can log in, so
+# check every one of them here rather than after the old release is gone.
 [[ -f "$HOME/.env" ]] ||
     fail "$HOME/.env is missing. It must define IDG_COOKIE_SECRET plus GH_CLIENT_ID and GH_CLIENT_SECRET (see README)."
-grep -q '^IDG_COOKIE_SECRET=..*' "$HOME/.env" ||
-    fail "IDG_COOKIE_SECRET is empty in $HOME/.env"
+for name in IDG_COOKIE_SECRET GH_CLIENT_ID GH_CLIENT_SECRET; do
+    grep -q "^$name=..*" "$HOME/.env" ||
+        fail "$name is empty in $HOME/.env; see the Deploying section of README.md"
+done
 
 mkdir -p "$HOME/db" "$HOME/.config/containers/systemd"
 
