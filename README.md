@@ -142,86 +142,77 @@ just check   # cargo fmt, topcoat fmt, clippy, unit and CLI tests
 
 ## Deploying
 
-Put the built program on a machine and run it. If you're patching it for
-iDevGames use, then the process of deploying is very complicated: poke
-mysteriouspants until he does it (he hasn't set up automation because things
-seldom change).
+The site runs as a container on the server under the `idevgames` account's own
+systemd instance. Neither end needs root, and no registry is involved: `just
+deploy` builds the image locally, copies it across with `podman image scp`, and
+restarts the user service.
 
-If you're, for some reason, doing this yourself, these are mysteriouspants'
-notes on the matter. They may be of some help for you!
+The image is built from `Dockerfile`, whose build and runtime stages are both
+AlmaLinux 10, the server's release. The binary links against that release's
+glibc, so the local machine's libc never matters.
 
-Prepare the server
+### One-time server setup
 
-```sh
-ssh mysteriouspants.com:
-    # create user
-    sudo adduser --disabled-password idevgames
-    # enable ssh for this user - this is how we rsync new releases up
-    sudo mkdir -p ~idevgames/.ssh
-    sudo cp ~/.ssh/authorized_keys  ~idevgames/.ssh/authorized_keys
-    sudo chown idevgames:idevgames ~idevgames/.ssh/authorized_keys
-    sudo vim /etc/systemd/system/idevgames.service
-```
-
-The service file ought to look like this:
-
-```
-[Unit]
-Description=iDevGames Web Server
-After=network.target
-
-[Service]
-type=simple
-User=idevgames
-WorkingDirectory=/home/idevgames
-ExecStart=/home/idevgames/idevgames serve
-Restart=on-failure
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Add necessary environment variables.
+The host needs a Linux user named `idevgames`, rootless podman, and systemd for
+that user. Then, as `idevgames`:
 
 ```sh
-ssh idevgames@mysteriouspants.com:
-  vim .env
+loginctl enable-linger "$USER"
+mkdir -p ~/db
+vim ~/.env
 ```
 
-The necessary environment variables are this:
+Lingering keeps the user's service manager running after logout and across
+reboots, so the container starts on boot without a login. `just deploy` enables
+it too, because an account may enable lingering for itself.
+
+`~/.env` holds secrets; the image supplies the rest. It needs at least:
 
 ```
-DATABASE_URL=sqlite:db/app.sqlite
-IDG_PORT=4000
-IDG_MAXDBCONNS=4
-IDG_ADDRESS=127.0.0.1
-IDG_COOKIE_SECRET=$(openssl rand -base64 32)
+IDG_COOKIE_SECRET=<openssl rand -base64 32>
 IDG_COOKIE_SECURE=true
 GH_CLIENT_ID=
 GH_CLIENT_SECRET=
 ```
 
-Before deploying a database migration:
+The image sets `DATABASE_URL=sqlite:/srv/idevgames/db/app.sqlite`,
+`IDG_ADDRESS=0.0.0.0`, `IDG_PORT=4000`, and `IDG_MAXDBCONNS=4`. The server loads
+this file with dotenvy, which never overwrites a variable that is already set, so
+values from the image always win and the mounted file cannot silently redirect
+the database. The image does not set `IDG_COOKIE_SECURE`; the example above sets it because
+nginx serves the site over HTTPS. Leave it empty for plain HTTP.
 
-1. Stop the old service so it cannot write during the migration.
-2. Back up `db/app.sqlite` and test the migration against a copy.
-3. Install the new binary and run `/home/idevgames/idevgames migrate` from
-   `/home/idevgames`, with the production environment loaded.
-4. Check the command's applied/skipped counts and inspect the migrated data.
-5. Start the new service. Do not delete the backup until verification passes.
-
-Finally, run `deploy.sh` locally to build a release build, bundle the matching
-assets, rsync both the binary and its `assets/` directory up, and kick the
-service on. The bundle must come from the same build profile as the binary:
-rendering an asset missing from the bundle fails at request time. You should
-mark the service to start on boot as well. Because wild reboots happen.
+### Deploying
 
 ```sh
-local:
-    ./deploy.sh
-ssh mysteriouspants.com:
-    sudo systemctl enable idevgames
+just deploy
 ```
+
+The recipe runs the checks and the browser suite, then:
+
+1. Preflights the server (podman, systemd, lingering, `.env`, SELinux labels).
+2. Copies `db/app.sqlite` into the local `db/` directory and verifies the copy.
+3. Builds the image, tagged with a timestamp.
+4. Copies it to the server with `podman image scp`, no registry.
+5. Installs `deploy/idevgames.container` as a quadlet unit with that tag, and
+   reloads the user systemd instance.
+6. Stops the service, runs `migrate` in a one-off container against `~/db`,
+   starts the service, and smoke-tests the home page, CSS, an icon, and the 404
+   page over loopback.
+
+A failed smoke test leaves the new image and the unit in place; re-running the
+recipe repeats the idempotent steps. The recipe keeps the running image and two
+older releases on the server and removes the rest.
+
+The unit mounts `~/db` and `~/.env` into the container and maps the host uid
+onto the image's uid 999, so database files stay owned by `idevgames` and the
+backup step keeps working. The database is host state; replacing the image does
+not touch it.
+
+`systemctl --user status idevgames` (as `idevgames`) shows the service, and
+`journalctl --user -u idevgames` its logs. The quadlet-generated unit cannot be
+`systemctl enable`d; `[Install] WantedBy=default.target` plus lingering makes it
+start on boot.
 
 From here, the service can be served behind a reverse proxy. I use nginx.
 

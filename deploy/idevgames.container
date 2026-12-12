@@ -1,0 +1,34 @@
+# Quadlet unit for the iDevGames web server. `just deploy` installs this as
+# ~/.config/containers/systemd/idevgames.container in the idevgames account and
+# reloads that user's systemd instance; the podman-user-generator turns it into
+# idevgames.service. `[Install] WantedBy=default.target` plus lingering makes it
+# start on boot without a login. Generated units cannot be `systemctl enable`d,
+# and none of this needs root.
+
+[Unit]
+Description=iDevGames Web Server
+
+[Container]
+# Copied into this user's storage by `podman image scp`; never pulled from a
+# registry.
+Image=localhost/idevgames:latest
+ContainerName=idevgames
+# nginx on the host proxies to this loopback port. The image's IDG_ADDRESS is
+# 0.0.0.0 so the container accepts the forwarded connection.
+PublishPort=127.0.0.1:4000:4000
+# The database is host state: `just deploy` backs it up from here and mounts it
+# back in, so it survives image swaps. `:Z` relabels for SELinux.
+Volume=%h/db:/srv/idevgames/db:Z
+# Runtime configuration from the image (DATABASE_URL and friends); the mounted
+# file supplies the secrets. Read-only: the container never rewrites its config.
+Volume=%h/.env:/srv/idevgames/.env:ro,Z
+# Map this account's uid to the image's uid 999. Without this, files written to
+# the mounted database directory would be owned by a subuid and the next
+# deployment's backup would be unreadable.
+UserNS=keep-id:uid=999,gid=999
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
